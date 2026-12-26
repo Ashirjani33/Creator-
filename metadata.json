@@ -1,0 +1,6 @@
+{
+  "name": "CreatorPilot",
+  "description": "AI-powered cross-platform studio manager for YouTube, TikTok, and Instagram creators with continuous channel monitoring, multimodal video analysis, scheduling, and thumbnail generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

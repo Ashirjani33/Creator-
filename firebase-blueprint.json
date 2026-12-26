@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "CreatorProfile": {
+      "title": "Creator Profile",
+      "description": "Per-user studio settings, active workspace, AI language/autonomy preferences, monetization progress, and continuous monitoring controls.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "channelName": { "type": "string", "description": "Primary creator studio name." },
+        "niche": { "type": "string", "description": "Content niche (e.g., Tech, Gaming, Vlog)." },
+        "activeWorkspaceId": { "type": "string", "description": "Currently selected brand workspace ID." },
+        "language": { "type": "string", "enum": ["HINGLISH", "ENGLISH"], "description": "Assistant response language preference." },
+        "autonomyMode": { "type": "string", "enum": ["ASK_FIRST", "AUTO_PILOT"], "description": "Whether AI actions require explicit approval before executing." },
+        "monitorEnabled": { "type": "boolean", "description": "Whether continuous proactive channel monitoring is active." },
+        "watchHours": { "type": "integer", "description": "Creator-tracked YouTube watch hours toward monetization." },
+        "shortsViews90d": { "type": "integer", "description": "Creator-tracked 90-day Shorts views toward monetization." },
+        "streakDays": { "type": "integer", "description": "Publishing consistency streak in days." },
+        "lastAuditAt": { "type": "string", "format": "date-time", "description": "Timestamp of last channel audit; clients write FieldValue.serverTimestamp()." },
+        "growthTips": { "type": "array", "description": "Bounded list of saved growth tips (max 20)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "channelName", "niche", "activeWorkspaceId", "language", "autonomyMode", "monitorEnabled", "watchHours", "shortsViews90d", "streakDays", "growthTips", "createdAt", "updatedAt"]
+    },
+    "BrandWorkspace": {
+      "title": "Brand Workspace",
+      "description": "Multi-channel brand workspace with separate niche and brand voice rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "niche": { "type": "string" },
+        "brandVoice": { "type": "string" },
+        "primaryPlatform": { "type": "string", "enum": ["YOUTUBE", "TIKTOK", "INSTAGRAM"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "niche", "brandVoice", "primaryPlatform", "createdAt", "updatedAt"]
+    },
+    "SocialAccount": {
+      "title": "Social Account",
+      "description": "Cross-platform account profile and analytics snapshot for YouTube, TikTok, or Instagram.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "platform": { "type": "string", "enum": ["YOUTUBE", "TIKTOK", "INSTAGRAM"] },
+        "handle": { "type": "string" },
+        "displayName": { "type": "string" },
+        "bioNote": { "type": "string" },
+        "bestWindow": { "type": "string" },
+        "autoPostEnabled": { "type": "boolean" },
+        "syncMode": { "type": "string", "enum": ["LIVE_API", "PLANNING_SHARESHEET", "OAUTH_READY"] },
+        "subscribers": { "type": "integer" },
+        "totalViews": { "type": "integer" },
+        "videoCount": { "type": "integer" },
+        "lastSyncedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workspaceId", "platform", "handle", "displayName", "bioNote", "bestWindow", "autoPostEnabled", "syncMode", "subscribers", "totalViews", "videoCount", "createdAt", "updatedAt"]
+    },
+    "ScheduledPost": {
+      "title": "Scheduled Post",
+      "description": "Cross-platform scheduled video or draft in the publishing queue.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "platform": { "type": "string", "enum": ["YOUTUBE", "TIKTOK", "INSTAGRAM", "ALL"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "tags": { "type": "array" },
+        "tiktokCaption": { "type": "string" },
+        "instagramCaption": { "type": "string" },
+        "thumbnailPrompt": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "SCHEDULED", "PUBLISHED"] },
+        "scheduledAtEpochMs": { "type": "integer" },
+        "scheduledLabel": { "type": "string" },
+        "reminderEnabled": { "type": "boolean" },
+        "videoUri": { "type": "string" },
+        "videoDurationMs": { "type": "integer" },
+        "checklistScore": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workspaceId", "platform", "title", "description", "tags", "tiktokCaption", "instagramCaption", "thumbnailPrompt", "status", "scheduledAtEpochMs", "scheduledLabel", "reminderEnabled", "videoUri", "videoDurationMs", "checklistScore", "createdAt", "updatedAt"]
+    },
+    "AuditItem": {
+      "title": "Audit Recommendation",
+      "description": "Proactive channel audit recommendation or real-time monitor alert.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "platform": { "type": "string", "enum": ["YOUTUBE", "TIKTOK", "INSTAGRAM", "ALL"] },
+        "title": { "type": "string" },
+        "issueMessage": { "type": "string" },
+        "fixSuggestion": { "type": "string" },
+        "severity": { "type": "string", "enum": ["HIGH_IMPACT", "RECOMMENDED", "TIP"] },
+        "impactLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPLIED", "DISMISSED"] },
+        "source": { "type": "string", "enum": ["AI_AUDIT", "LIVE_MONITOR"] },
+        "actionTarget": { "type": "string" },
+        "actionValue": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workspaceId", "platform", "title", "issueMessage", "fixSuggestion", "severity", "impactLabel", "status", "source", "actionTarget", "actionValue", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Conversational message or proactive alert inside the AI Manager command center.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "role": { "type": "string", "enum": ["USER", "ASSISTANT", "SYSTEM_ALERT"] },
+        "content": { "type": "string" },
+        "attachedVideoUri": { "type": "string" },
+        "attachedVideoName": { "type": "string" },
+        "attachedVideoDurationMs": { "type": "integer" },
+        "actionType": { "type": "string" },
+        "actionSummary": { "type": "string" },
+        "actionPayload": { "type": "string" },
+        "actionStatus": { "type": "string", "enum": ["NONE", "PENDING", "EXECUTED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workspaceId", "role", "content", "attachedVideoUri", "attachedVideoName", "attachedVideoDurationMs", "actionType", "actionSummary", "actionPayload", "actionStatus", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CreatorProfile" },
+      "description": "Owner-isolated creator profile and studio preferences."
+    },
+    "/users/{userId}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/BrandWorkspace" },
+      "description": "Multi-channel brand workspaces owned by the user."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/SocialAccount" },
+      "description": "Connected YouTube, TikTok, and Instagram account configurations."
+    },
+    "/users/{userId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/ScheduledPost" },
+      "description": "Scheduled posts and drafts queue."
+    },
+    "/users/{userId}/audits/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditItem" },
+      "description": "Proactive audit fixes and continuous monitoring alerts."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "AI Manager chat history and executable action cards."
+    }
+  }
+}
