@@ -14,6 +14,7 @@ import com.example.data.NativeSharesheetPublishingGateway
 import com.example.data.PublishOutcome
 import com.example.data.PublishingGateway
 import com.example.data.YouTubeApiClient
+import com.example.data.YouTubeTokenExpiredException
 import com.example.model.AbComparisonResult
 import com.example.model.AiTaskState
 import com.example.model.AssistantLanguage
@@ -105,6 +106,17 @@ class CreatorPilotViewModel(
     private val _liveStatsState = MutableStateFlow<AiTaskState<YouTubeLiveStats>>(AiTaskState.Idle)
     val liveStatsState: StateFlow<AiTaskState<YouTubeLiveStats>> = _liveStatsState.asStateFlow()
 
+    // In-app YouTube OAuth2 multi-channel picker state (access token kept strictly in memory)
+    private var lastYouTubeAccessToken: String = ""
+    private val _youTubeAuthBusy = MutableStateFlow(false)
+    val youTubeAuthBusy: StateFlow<Boolean> = _youTubeAuthBusy.asStateFlow()
+
+    private val _youTubeAuthError = MutableStateFlow<String?>(null)
+    val youTubeAuthError: StateFlow<String?> = _youTubeAuthError.asStateFlow()
+
+    private val _youTubeChannelChoices = MutableStateFlow<List<YouTubeLiveStats>>(emptyList())
+    val youTubeChannelChoices: StateFlow<List<YouTubeLiveStats>> = _youTubeChannelChoices.asStateFlow()
+
     // AI Chat state
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
@@ -155,6 +167,11 @@ class CreatorPilotViewModel(
     private var lastAutoScanExecuted = false
 
     init {
+        viewModelScope.launch {
+            localPrefs.prefsFlow.collect { prefs ->
+                aiEngine.setOptionalGeminiApiKey(prefs.geminiApiKey)
+            }
+        }
         viewModelScope.launch {
             repository.ensureStudioInitialized(userDisplayName)
                 .onFailure { _toastEvent.tryEmit("Studio init notice: ${it.localizedMessage}") }
@@ -775,6 +792,172 @@ class CreatorPilotViewModel(
         }
     }
 
+    // ---------------- Direct In-App YouTube OAuth2 Connect (No API Key Required) ----------------
+
+    fun setYouTubeAuthBusy(busy: Boolean) {
+        _youTubeAuthBusy.value = busy
+    }
+
+    fun setYouTubeAuthError(message: String?) {
+        _youTubeAuthError.value = message
+        if (!message.isNullOrBlank()) {
+            _toastEvent.tryEmit(message)
+        }
+    }
+
+    fun dismissYouTubeChannelPicker() {
+        _youTubeChannelChoices.value = emptyList()
+    }
+
+    fun connectYouTubeWithToken(
+        accessToken: String,
+        context: Context?,
+        onTokenExpired: (String) -> Unit
+    ) {
+        lastYouTubeAccessToken = accessToken
+        viewModelScope.launch {
+            _youTubeAuthBusy.value = true
+            _youTubeAuthError.value = null
+            _liveStatsState.value = AiTaskState.Loading
+
+            youtubeApi.fetchMyChannelsWithToken(accessToken)
+                .onSuccess { channels ->
+                    if (channels.size == 1) {
+                        persistAndAnnounceYouTubeChannel(channels.first(), context)
+                    } else {
+                        _youTubeChannelChoices.value = channels
+                        _liveStatsState.value = AiTaskState.Idle
+                        _toastEvent.tryEmit("Found ${channels.size} YouTube channels — select yours!")
+                    }
+                }
+                .onFailure { err ->
+                    if (err is YouTubeTokenExpiredException) {
+                        onTokenExpired(accessToken)
+                        lastYouTubeAccessToken = ""
+                    }
+                    val msg = err.localizedMessage ?: "Unable to load YouTube channel details."
+                    _youTubeAuthError.value = msg
+                    _liveStatsState.value = AiTaskState.Error(msg)
+                    _toastEvent.tryEmit(msg)
+                }
+            _youTubeAuthBusy.value = false
+        }
+    }
+
+    fun selectYouTubeChannel(channel: YouTubeLiveStats, context: Context?) {
+        _youTubeChannelChoices.value = emptyList()
+        viewModelScope.launch {
+            _youTubeAuthBusy.value = true
+            val enriched = if (channel.recentVideos.isEmpty() && channel.uploadsPlaylistId.isNotBlank() && lastYouTubeAccessToken.isNotBlank()) {
+                val recent = youtubeApi.fetchRecentVideosWithToken(lastYouTubeAccessToken, channel.uploadsPlaylistId)
+                channel.copy(recentVideos = recent)
+            } else {
+                channel
+            }
+            persistAndAnnounceYouTubeChannel(enriched, context)
+            _youTubeAuthBusy.value = false
+        }
+    }
+
+    private suspend fun persistAndAnnounceYouTubeChannel(
+        stats: YouTubeLiveStats,
+        context: Context?
+    ) {
+        _liveStatsState.value = AiTaskState.Success(stats)
+        val wsId = currentProfile()?.activeWorkspaceId ?: "ws_main"
+        val existingYt = currentAccounts().firstOrNull { it.platform == "YOUTUBE" }
+            ?: SocialAccount(workspaceId = wsId, platform = "YOUTUBE")
+        repository.upsertAccount(
+            existingYt.copy(
+                handle = stats.handle,
+                displayName = stats.title,
+                subscribers = stats.subscribers,
+                totalViews = stats.totalViews,
+                videoCount = stats.videoCount,
+                syncMode = "LIVE_API"
+            )
+        )
+        repository.updateProfile(mapOf("channelName" to stats.title.take(100)))
+
+        val summaryText = buildString {
+            if (currentLanguage() == AssistantLanguage.HINGLISH) {
+                appendLine("Sir, YouTube channel '${stats.title}' (${stats.handle}) successfully connect ho gaya!")
+                appendLine("• Subscribers: ${VideoHelper.formatCount(stats.subscribers)}")
+                appendLine("• Total Views: ${VideoHelper.formatCount(stats.totalViews)}")
+                appendLine("• Total Videos: ${stats.videoCount}")
+                if (stats.recentVideos.isNotEmpty()) {
+                    appendLine("\nPurani recent videos loaded (${stats.recentVideos.size}):")
+                    stats.recentVideos.take(5).forEach { v ->
+                        appendLine("– ${v.title} (${VideoHelper.formatCount(v.viewCount)} views, ${v.tagCount} tags)")
+                    }
+                }
+                append("Ab aap 'Analyze my accounts' ya 'Run channel audit' likhein — main poora growth plan bata dunga.")
+            } else {
+                appendLine("Sir, YouTube channel '${stats.title}' (${stats.handle}) is now connected!")
+                appendLine("• Subscribers: ${VideoHelper.formatCount(stats.subscribers)}")
+                appendLine("• Total Views: ${VideoHelper.formatCount(stats.totalViews)}")
+                appendLine("• Total Videos: ${stats.videoCount}")
+                if (stats.recentVideos.isNotEmpty()) {
+                    appendLine("\nLoaded recent uploads (${stats.recentVideos.size}):")
+                    stats.recentVideos.take(5).forEach { v ->
+                        appendLine("– ${v.title} (${VideoHelper.formatCount(v.viewCount)} views, ${v.tagCount} tags)")
+                    }
+                }
+                append("Ask me to analyze your channel or run an audit anytime.")
+            }
+        }
+        repository.addMessage(
+            ChatMessage(
+                workspaceId = wsId,
+                role = "ASSISTANT",
+                content = summaryText,
+                actionStatus = "NONE"
+            )
+        )
+        _toastEvent.tryEmit("Connected YouTube: ${stats.title}!")
+        runProactiveMonitorScan(context = context, notifyOnIssues = true)
+    }
+
+    fun connectSocialHandle(platform: String, handle: String, displayName: String) {
+        val cleanHandle = handle.trim().let {
+            if (it.isBlank()) "" else if (it.startsWith("@")) it else "@$it"
+        }
+        if (cleanHandle.isBlank()) {
+            _toastEvent.tryEmit("Enter your $platform @handle first.")
+            return
+        }
+        viewModelScope.launch {
+            val wsId = currentProfile()?.activeWorkspaceId ?: "ws_main"
+            val existing = currentAccounts().firstOrNull { it.platform == platform }
+                ?: SocialAccount(workspaceId = wsId, platform = platform)
+            repository.upsertAccount(
+                existing.copy(
+                    handle = cleanHandle,
+                    displayName = displayName.trim().ifBlank { existing.displayName.ifBlank { platform } },
+                    syncMode = "PLANNING_SHARESHEET"
+                )
+            ).onSuccess {
+                _toastEvent.tryEmit("$platform connected as $cleanHandle!")
+            }.onFailure {
+                _toastEvent.tryEmit(it.localizedMessage ?: "Failed to save $platform handle.")
+            }
+        }
+    }
+
+    // ---------------- Optional On-Device Free Gemini API Key ----------------
+
+    fun saveGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            val clean = apiKey.trim()
+            localPrefs.saveGeminiApiKey(clean)
+            aiEngine.setOptionalGeminiApiKey(clean)
+            _toastEvent.tryEmit(
+                if (clean.isBlank()) "Switched back to built-in free Gemini AI mode."
+                else "Free Gemini API key saved on-device!"
+            )
+        }
+    }
+
     // ---------------- Optional On-Device YouTube Data API v3 Sync ----------------
 
     fun saveAndSyncYouTube(apiKey: String, handleOrId: String, context: Context?) {
@@ -783,24 +966,7 @@ class CreatorPilotViewModel(
             _liveStatsState.value = AiTaskState.Loading
             youtubeApi.fetchChannelStats(apiKey, handleOrId)
                 .onSuccess { stats ->
-                    _liveStatsState.value = AiTaskState.Success(stats)
-                    val existingYt = currentAccounts().firstOrNull { it.platform == "YOUTUBE" }
-                        ?: SocialAccount(
-                            workspaceId = currentProfile()?.activeWorkspaceId ?: "ws_main",
-                            platform = "YOUTUBE"
-                        )
-                    repository.upsertAccount(
-                        existingYt.copy(
-                            handle = stats.handle.ifBlank { handleOrId },
-                            displayName = stats.title,
-                            subscribers = stats.subscribers,
-                            totalViews = stats.totalViews,
-                            videoCount = stats.videoCount,
-                            syncMode = "LIVE_API"
-                        )
-                    )
-                    _toastEvent.tryEmit("Synced live YouTube stats for ${stats.title}!")
-                    runProactiveMonitorScan(context = context, notifyOnIssues = true)
+                    persistAndAnnounceYouTubeChannel(stats, context)
                 }
                 .onFailure { err ->
                     _liveStatsState.value = AiTaskState.Error(err.localizedMessage ?: "YouTube sync failed.")

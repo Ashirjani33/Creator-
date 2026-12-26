@@ -16,6 +16,10 @@
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="video/*" />
         </intent>
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.instagram.android" />
     </queries>
 
     <application

@@ -304,7 +304,8 @@ data class YouTubeLiveStats(
     val subscribers: Long,
     val totalViews: Long,
     val videoCount: Long,
-    val recentVideos: List<YouTubeVideoSummary>
+    val recentVideos: List<YouTubeVideoSummary>,
+    val uploadsPlaylistId: String = ""
 )
 
 data class ChecklistResult(

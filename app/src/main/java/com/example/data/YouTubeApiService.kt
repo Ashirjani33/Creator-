@@ -10,9 +10,12 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+class YouTubeTokenExpiredException(message: String) : IllegalStateException(message)
+
 /**
- * Fetches real live statistics and recent uploads directly from YouTube Data API v3
- * using the creator's optional on-device BYOK API key (never uploaded to Firestore).
+ * Fetches real live statistics and recent uploads directly from YouTube Data API v3.
+ * Primary path: OAuth2 Bearer access token via in-app Google account picker (NO manual API key needed).
+ * Secondary optional path: Creator's on-device BYOK API key (never uploaded to Firestore).
  */
 class YouTubeApiClient {
     private val client = OkHttpClient.Builder()
@@ -20,6 +23,93 @@ class YouTubeApiClient {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * Fetches all YouTube channels (including Brand Accounts) owned/managed by the authorized
+     * Google account using the OAuth2 access token — zero manual API key required.
+     */
+    suspend fun fetchMyChannelsWithToken(accessToken: String): Result<List<YouTubeLiveStats>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val token = accessToken.trim()
+                if (token.isBlank()) {
+                    return@withContext Result.failure(IllegalArgumentException("YouTube access token is missing. Please connect again."))
+                }
+                val url =
+                    "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true&maxResults=25"
+                val body = executeGet(url, bearerToken = token)
+                val json = JSONObject(body)
+                if (json.has("error")) {
+                    val err = json.getJSONObject("error")
+                    val code = err.optInt("code", 0)
+                    val msg = err.optString("message", "YouTube API error")
+                    if (code == 401) {
+                        return@withContext Result.failure(YouTubeTokenExpiredException("YouTube session expired. Please reconnect your account."))
+                    }
+                    return@withContext Result.failure(IllegalStateException(humanizeYouTubeError(code, msg)))
+                }
+                val items = json.optJSONArray("items")
+                if (items == null || items.length() == 0) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Is Google account par koi YouTube channel nahi mila. Doosra Google/YouTube account select karein.")
+                    )
+                }
+
+                val channels = buildList {
+                    for (i in 0 until items.length()) {
+                        val item = items.getJSONObject(i)
+                        val channelId = item.optString("id")
+                        val snippet = item.optJSONObject("snippet")
+                        val stats = item.optJSONObject("statistics")
+                        val uploadsId = item.optJSONObject("contentDetails")
+                            ?.optJSONObject("relatedPlaylists")
+                            ?.optString("uploads")
+                            .orEmpty()
+                        val title = snippet?.optString("title", "YouTube Channel") ?: "YouTube Channel"
+                        val customUrl = snippet?.optString("customUrl").orEmpty()
+                        val handle = when {
+                            customUrl.startsWith("@") -> customUrl
+                            customUrl.isNotBlank() -> "@$customUrl"
+                            else -> "@${title.replace(" ", "").take(20)}"
+                        }
+                        // Preload recent videos immediately for the primary/single channel (or up to 2 channels)
+                        val recent = if (uploadsId.isNotBlank() && (items.length() == 1 || i < 2)) {
+                            fetchRecentVideos(uploadsId, bearerToken = token, encodedKey = null)
+                        } else {
+                            emptyList()
+                        }
+                        add(
+                            YouTubeLiveStats(
+                                channelId = channelId,
+                                title = title,
+                                handle = handle,
+                                subscribers = stats?.optString("subscriberCount", "0")?.toLongOrNull() ?: 0L,
+                                totalViews = stats?.optString("viewCount", "0")?.toLongOrNull() ?: 0L,
+                                videoCount = stats?.optString("videoCount", "0")?.toLongOrNull() ?: 0L,
+                                recentVideos = recent,
+                                uploadsPlaylistId = uploadsId
+                            )
+                        )
+                    }
+                }
+                Result.success(channels)
+            } catch (e: YouTubeTokenExpiredException) {
+                Result.failure(e)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchRecentVideosWithToken(
+        accessToken: String,
+        uploadsPlaylistId: String
+    ): List<YouTubeVideoSummary> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank() || uploadsPlaylistId.isBlank()) return@withContext emptyList()
+        fetchRecentVideos(uploadsPlaylistId, bearerToken = accessToken.trim(), encodedKey = null)
+    }
+
+    /**
+     * Optional manual API key fallback (only used if the user expands Advanced Settings).
+     */
     suspend fun fetchChannelStats(
         apiKey: String,
         handleOrChannelId: String
@@ -46,15 +136,19 @@ class YouTubeApiClient {
 
             val channelUrl =
                 "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&$channelParam&key=$encodedKey"
-            val channelBody = executeGet(channelUrl)
+            val channelBody = executeGet(channelUrl, bearerToken = null)
             val channelJson = JSONObject(channelBody)
             if (channelJson.has("error")) {
-                val msg = channelJson.getJSONObject("error").optString("message", "YouTube API error")
-                return@withContext Result.failure(IllegalStateException(msg))
+                val err = channelJson.getJSONObject("error")
+                return@withContext Result.failure(
+                    IllegalStateException(humanizeYouTubeError(err.optInt("code"), err.optString("message", "YouTube API error")))
+                )
             }
             val items = channelJson.optJSONArray("items")
             if (items == null || items.length() == 0) {
-                return@withContext Result.failure(IllegalStateException("Channel not found for '$cleanQuery'. Try your exact @handle or UC... Channel ID."))
+                return@withContext Result.failure(
+                    IllegalStateException("Channel not found for '$cleanQuery'. Try your exact @handle or UC... Channel ID.")
+                )
             }
 
             val item = items.getJSONObject(0)
@@ -67,7 +161,7 @@ class YouTubeApiClient {
                 .orEmpty()
 
             val recentVideos = if (uploadsPlaylistId.isNotBlank()) {
-                fetchRecentVideos(encodedKey, uploadsPlaylistId)
+                fetchRecentVideos(uploadsPlaylistId, bearerToken = null, encodedKey = encodedKey)
             } else {
                 emptyList()
             }
@@ -80,7 +174,8 @@ class YouTubeApiClient {
                     subscribers = stats?.optString("subscriberCount", "0")?.toLongOrNull() ?: 0L,
                     totalViews = stats?.optString("viewCount", "0")?.toLongOrNull() ?: 0L,
                     videoCount = stats?.optString("videoCount", "0")?.toLongOrNull() ?: 0L,
-                    recentVideos = recentVideos
+                    recentVideos = recentVideos,
+                    uploadsPlaylistId = uploadsPlaylistId
                 )
             )
         } catch (e: Exception) {
@@ -89,15 +184,17 @@ class YouTubeApiClient {
     }
 
     private fun fetchRecentVideos(
-        encodedKey: String,
-        uploadsPlaylistId: String
+        uploadsPlaylistId: String,
+        bearerToken: String?,
+        encodedKey: String?
     ): List<YouTubeVideoSummary> {
         return try {
+            val authSuffix = if (!encodedKey.isNullOrBlank()) "&key=$encodedKey" else ""
             val playlistUrl =
-                "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=8&playlistId=${
+                "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=10&playlistId=${
                     URLEncoder.encode(uploadsPlaylistId, "UTF-8")
-                }&key=$encodedKey"
-            val playlistJson = JSONObject(executeGet(playlistUrl))
+                }$authSuffix"
+            val playlistJson = JSONObject(executeGet(playlistUrl, bearerToken = bearerToken))
             val items = playlistJson.optJSONArray("items") ?: return emptyList()
             val videoIds = mutableListOf<String>()
             for (i in 0 until items.length()) {
@@ -113,8 +210,8 @@ class YouTubeApiClient {
             val videosUrl =
                 "https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${
                     URLEncoder.encode(videoIds.joinToString(","), "UTF-8")
-                }&key=$encodedKey"
-            val videosJson = JSONObject(executeGet(videosUrl))
+                }$authSuffix"
+            val videosJson = JSONObject(executeGet(videosUrl, bearerToken = bearerToken))
             val vItems = videosJson.optJSONArray("items") ?: return emptyList()
             buildList {
                 for (i in 0 until vItems.length()) {
@@ -139,9 +236,12 @@ class YouTubeApiClient {
         }
     }
 
-    private fun executeGet(url: String): String {
-        val request = Request.Builder().url(url).get().build()
-        client.newCall(request).execute().use { response ->
+    private fun executeGet(url: String, bearerToken: String?): String {
+        val builder = Request.Builder().url(url).get()
+        if (!bearerToken.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $bearerToken")
+        }
+        client.newCall(builder.build()).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val errorMsg = try {
@@ -149,9 +249,27 @@ class YouTubeApiClient {
                 } catch (_: Exception) {
                     null
                 }
-                throw IllegalStateException(errorMsg ?: "HTTP ${response.code} from YouTube API")
+                if (response.code == 401) {
+                    throw YouTubeTokenExpiredException("YouTube session expired. Please reconnect your account.")
+                }
+                throw IllegalStateException(
+                    humanizeYouTubeError(response.code, errorMsg ?: "HTTP ${response.code} from YouTube")
+                )
             }
             return body
+        }
+    }
+
+    private fun humanizeYouTubeError(code: Int, rawMessage: String): String {
+        val lower = rawMessage.lowercase()
+        return when {
+            code == 403 && ("not been used" in lower || "disabled" in lower || "accessnotconfigured" in lower) ->
+                "YouTube Data API v3 is not enabled on the Google Cloud project yet. Enable 'YouTube Data API v3' once in Google Cloud Console (no API key needed in the app!)."
+            code == 403 && ("insufficient" in lower || "scope" in lower) ->
+                "YouTube read permission missing. Tap Connect YouTube and approve channel access."
+            code == 403 && "quota" in lower ->
+                "Daily YouTube API quota reached. Please try again later."
+            else -> rawMessage.ifBlank { "HTTP $code from YouTube API" }
         }
     }
 }

@@ -12,7 +12,10 @@
     <string name="monitor_active_label">24/7 Channel Monitor Active</string>
     <string name="monitor_paused_label">Channel Monitor Paused</string>
     <string name="share_video_note">Launches Android Sharesheet with your video attached and caption/tags copied. Official OAuth2 server tokens are required for silent background auto-upload.</string>
-    <string name="yt_key_privacy_note">Stored strictly on-device via DataStore — never uploaded to the cloud database.</string>
+    <string name="yt_key_privacy_note">Optional fallback — stored strictly on-device via DataStore, never uploaded to the cloud database.</string>
+    <string name="connect_channels_title">Connect Your Apps</string>
+    <string name="connect_channels_subtitle">Direct in-app YouTube account sync (no API key) + TikTok &amp; Instagram hubs</string>
+    <string name="social_oauth_note">Meta and TikTok require verified developer app approval for automatic background stats or silent posting. Linking your @handle opens the app directly and prepares captions/sharesheets without fake numbers.</string>
     <string name="channel_reminder_name">Upload Reminders</string>
     <string name="channel_monitor_name">Live Channel Alerts</string>
     <string name="error_generic">Something went wrong. Please try again.</string>

@@ -16,6 +16,7 @@ private val Context.studioDataStore: DataStore<Preferences> by preferencesDataSt
 )
 
 data class LocalStudioPrefs(
+    val geminiApiKey: String = "",
     val youtubeApiKey: String = "",
     val youtubeHandleOrId: String = "",
     val lastMonitorCheckMs: Long = 0L,
@@ -27,6 +28,7 @@ class LocalPrefsStore(private val context: Context) {
     private val appContext = context.applicationContext
 
     private object Keys {
+        val GEMINI_API_KEY = stringPreferencesKey("optional_gemini_api_key")
         val YT_API_KEY = stringPreferencesKey("youtube_data_api_v3_key")
         val YT_HANDLE_OR_ID = stringPreferencesKey("youtube_handle_or_channel_id")
         val LAST_MONITOR_CHECK = longPreferencesKey("last_monitor_check_ms")
@@ -36,12 +38,19 @@ class LocalPrefsStore(private val context: Context) {
 
     val prefsFlow: Flow<LocalStudioPrefs> = appContext.studioDataStore.data.map { prefs ->
         LocalStudioPrefs(
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY].orEmpty(),
             youtubeApiKey = prefs[Keys.YT_API_KEY].orEmpty(),
             youtubeHandleOrId = prefs[Keys.YT_HANDLE_OR_ID].orEmpty(),
             lastMonitorCheckMs = prefs[Keys.LAST_MONITOR_CHECK] ?: 0L,
             monitorAlertNotifications = prefs[Keys.MONITOR_NOTIFICATIONS] ?: true,
             oauthServerUrl = prefs[Keys.OAUTH_SERVER_URL].orEmpty()
         )
+    }
+
+    suspend fun saveGeminiApiKey(apiKey: String) {
+        appContext.studioDataStore.edit { prefs ->
+            prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
+        }
     }
 
     suspend fun saveYouTubeConfig(apiKey: String, handleOrId: String) {

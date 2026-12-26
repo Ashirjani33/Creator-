@@ -120,7 +120,16 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            val msg = e.localizedMessage.orEmpty()
+            val lower = msg.lowercase()
+            val friendly = when {
+                "developer_error" in lower || "10:" in lower || "sha-1" in lower || "no credentials" in lower ->
+                    "Google Sign-In token error: APK ka SHA-1 fingerprint Firebase mein match nahi kar raha. AI Studio preview se run karein ya Release/CI keystore SHA-1 Firebase Console mein add karein."
+                "network" in lower ->
+                    "Network error during Google Sign-In. Please check your internet connection."
+                else -> msg.ifBlank { "Sign in failed. Please try again." }
+            }
+            onAuthError(friendly)
         }
     }
 }

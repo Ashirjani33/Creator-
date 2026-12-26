@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -71,6 +73,8 @@ import com.example.ui.theme.EmeraldSuccessContainer
 import com.example.ui.theme.TextSecondary
 import com.example.util.VideoHelper
 
+import com.example.ui.components.DirectConnectAppsCard
+
 @Composable
 fun AccountsScreen(
     profile: CreatorProfile?,
@@ -78,7 +82,13 @@ fun AccountsScreen(
     accounts: List<SocialAccount>,
     localPrefs: LocalStudioPrefs,
     liveStatsState: AiTaskState<YouTubeLiveStats>,
+    youTubeAuthBusy: Boolean,
+    youTubeAuthError: String?,
     userEmail: String?,
+    onConnectYouTube: () -> Unit,
+    onConnectTikTok: () -> Unit,
+    onConnectInstagram: () -> Unit,
+    onSaveGeminiApiKey: (String) -> Unit,
     onUpdateLanguage: (AssistantLanguage) -> Unit,
     onUpdateAutonomy: (AutonomyMode) -> Unit,
     onToggleMonitor: (Boolean) -> Unit,
@@ -90,9 +100,11 @@ fun AccountsScreen(
     onSaveOAuthUrl: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    var geminiKey by remember { mutableStateOf(localPrefs.geminiApiKey) }
     var ytKey by remember { mutableStateOf(localPrefs.youtubeApiKey) }
     var ytHandle by remember { mutableStateOf(localPrefs.youtubeHandleOrId) }
     var oauthUrl by remember { mutableStateOf(localPrefs.oauthServerUrl) }
+    var showAdvancedYtKey by remember { mutableStateOf(false) }
     var showWorkspaceDialog by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<SocialAccount?>(null) }
 
@@ -102,7 +114,8 @@ fun AccountsScreen(
     var shortsViews by remember(profile?.shortsViews90d) { mutableStateOf((profile?.shortsViews90d ?: 0L).toString()) }
     var streakDays by remember(profile?.streakDays) { mutableStateOf((profile?.streakDays ?: 0L).toString()) }
 
-    LaunchedEffect(localPrefs.youtubeApiKey, localPrefs.youtubeHandleOrId) {
+    LaunchedEffect(localPrefs.geminiApiKey, localPrefs.youtubeApiKey, localPrefs.youtubeHandleOrId) {
+        if (geminiKey.isBlank() && localPrefs.geminiApiKey.isNotBlank()) geminiKey = localPrefs.geminiApiKey
         if (ytKey.isBlank() && localPrefs.youtubeApiKey.isNotBlank()) ytKey = localPrefs.youtubeApiKey
         if (ytHandle.isBlank() && localPrefs.youtubeHandleOrId.isNotBlank()) ytHandle = localPrefs.youtubeHandleOrId
     }
@@ -173,76 +186,155 @@ fun AccountsScreen(
                         onCheckedChange = onToggleMonitor
                     )
                 }
-            }
-        }
-
-        // Optional On-Device YouTube Data API v3 BYOK Setup
-        item {
-            StudioCard(borderColor = CyanSignal.copy(alpha = 0.4f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Key, contentDescription = null, tint = CyanSignal, modifier = Modifier.size(20.dp))
-                    Text("Live YouTube Data API v3 (Optional)", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Optional Free Gemini API Key", style = MaterialTheme.typography.titleSmall)
+                    StatusPill(
+                        text = if (localPrefs.geminiApiKey.isNotBlank()) "CUSTOM KEY ON" else "BUILT-IN AI",
+                        tint = if (localPrefs.geminiApiKey.isNotBlank()) EmeraldSuccess else CyanSignal,
+                        container = if (localPrefs.geminiApiKey.isNotBlank()) EmeraldSuccessContainer else CyanSignalContainer
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.yt_key_privacy_note), style = MaterialTheme.typography.bodySmall, color = EmeraldSuccess)
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = ytKey,
-                    onValueChange = { ytKey = it },
-                    label = { Text("YouTube Data API v3 Key (Free)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth().testTag("yt_api_key_input"),
-                    shape = RoundedCornerShape(14.dp)
+                Text(
+                    "Default mode works free with zero key inside AI Studio preview. Paste your free Google AI Studio Gemini API key below to run directly on sideloaded APKs too (stored strictly on-device, never uploaded).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = ytHandle,
-                    onValueChange = { ytHandle = it },
-                    label = { Text("@handle or Channel ID (UC...)") },
-                    modifier = Modifier.fillMaxWidth().testTag("yt_handle_input"),
+                    value = geminiKey,
+                    onValueChange = { geminiKey = it },
+                    label = { Text("Free Gemini API Key (Optional)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_input"),
                     shape = RoundedCornerShape(14.dp)
                 )
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = { onSyncYouTube(ytKey, ytHandle) },
-                    enabled = liveStatsState !is AiTaskState.Loading,
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sync_youtube_button"),
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCrimson)
-                ) {
-                    if (liveStatsState is AiTaskState.Loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Syncing Live Stats...")
-                    } else {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sync Real YouTube Stats")
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveGeminiApiKey(geminiKey) },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("save_gemini_key_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricCrimson)
+                    ) { Text("Save Key") }
+                    if (localPrefs.geminiApiKey.isNotBlank() || geminiKey.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                geminiKey = ""
+                                onSaveGeminiApiKey("")
+                            },
+                            modifier = Modifier.height(48.dp).testTag("clear_gemini_key_button")
+                        ) { Text("Use Built-In") }
                     }
                 }
-                when (liveStatsState) {
-                    is AiTaskState.Error -> {
+            }
+        }
+
+        // Direct 1-Tap Connect Apps (YouTube OAuth2, TikTok, Instagram)
+        item {
+            DirectConnectAppsCard(
+                accounts = accounts,
+                youTubeBusy = youTubeAuthBusy,
+                youTubeError = youTubeAuthError,
+                onConnectYouTube = onConnectYouTube,
+                onConnectTikTok = onConnectTikTok,
+                onConnectInstagram = onConnectInstagram
+            )
+        }
+
+        // Live Synced YouTube Details Preview (shown whenever synced)
+        if (liveStatsState is AiTaskState.Success) {
+            val s = liveStatsState.data
+            item {
+                StudioCard(borderColor = EmeraldSuccess.copy(alpha = 0.45f)) {
+                    StatusPill("LIVE SYNCED: ${s.title}", EmeraldSuccess, EmeraldSuccessContainer)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Subs: ${VideoHelper.formatCount(s.subscribers)} • Views: ${VideoHelper.formatCount(s.totalViews)} • Videos: ${s.videoCount}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (s.recentVideos.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Recent Uploads Loaded:", style = MaterialTheme.typography.labelSmall, color = CyanSignal)
+                        s.recentVideos.take(6).forEach { v ->
+                            Text(
+                                "• ${v.title} (${VideoHelper.formatCount(v.viewCount)} views, ${v.tagCount} tags)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collapsed Advanced Optional Manual YouTube API Key Fallback
+        item {
+            StudioCard(borderColor = CyanSignal.copy(alpha = 0.25f)) {
+                TextButton(
+                    onClick = { showAdvancedYtKey = !showAdvancedYtKey },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, tint = CyanSignal, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Advanced: Manual YouTube API Key (Optional)",
+                        color = CyanSignal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (showAdvancedYtKey) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = CyanSignal
+                    )
+                }
+                if (showAdvancedYtKey) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.yt_key_privacy_note), style = MaterialTheme.typography.bodySmall, color = EmeraldSuccess)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = ytKey,
+                        onValueChange = { ytKey = it },
+                        label = { Text("YouTube Data API v3 Key (Optional)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("yt_api_key_input"),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = ytHandle,
+                        onValueChange = { ytHandle = it },
+                        label = { Text("@handle or Channel ID (UC...)") },
+                        modifier = Modifier.fillMaxWidth().testTag("yt_handle_input"),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { onSyncYouTube(ytKey, ytHandle) },
+                        enabled = liveStatsState !is AiTaskState.Loading,
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sync_youtube_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricCrimson)
+                    ) {
+                        if (liveStatsState is AiTaskState.Loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Syncing Live Stats...")
+                        } else {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sync with Manual Key")
+                        }
+                    }
+                    if (liveStatsState is AiTaskState.Error) {
                         Spacer(Modifier.height(8.dp))
                         Text(liveStatsState.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
-                    is AiTaskState.Success -> {
-                        val s = liveStatsState.data
-                        Spacer(Modifier.height(10.dp))
-                        StatusPill("LIVE SYNCED: ${s.title}", EmeraldSuccess, EmeraldSuccessContainer)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Subs: ${VideoHelper.formatCount(s.subscribers)} • Views: ${VideoHelper.formatCount(s.totalViews)} • Videos: ${s.videoCount}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (s.recentVideos.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("Recent Uploads Checked:", style = MaterialTheme.typography.labelSmall, color = CyanSignal)
-                            s.recentVideos.take(4).forEach { v ->
-                                Text("• ${v.title} (${VideoHelper.formatCount(v.viewCount)} views, ${v.tagCount} tags)", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            }
-                        }
-                    }
-                    else -> Unit
                 }
             }
         }

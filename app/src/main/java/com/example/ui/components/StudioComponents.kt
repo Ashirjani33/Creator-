@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -313,3 +314,172 @@ fun ScoreBar(
         }
     }
 }
+
+@Composable
+fun DirectConnectAppsCard(
+    accounts: List<com.example.model.SocialAccount>,
+    youTubeBusy: Boolean,
+    youTubeError: String?,
+    onConnectYouTube: () -> Unit,
+    onConnectTikTok: () -> Unit,
+    onConnectInstagram: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val yt = accounts.firstOrNull { it.platform == "YOUTUBE" }
+    val tt = accounts.firstOrNull { it.platform == "TIKTOK" }
+    val ig = accounts.firstOrNull { it.platform == "INSTAGRAM" }
+
+    StudioCard(modifier = modifier) {
+        SectionHeader(
+            title = "Connect Your Apps",
+            subtitle = "YouTube OAuth direct sync (no API key) • TikTok & Instagram hubs"
+        )
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ConnectPlatformTile(
+                platform = "YOUTUBE",
+                title = "YouTube Channel",
+                subtitle = when {
+                    yt != null && yt.syncMode == "LIVE_API" && yt.handle.isNotBlank() ->
+                        "${yt.handle} • ${com.example.util.VideoHelper.formatCount(yt.subscribers)} subs • ${yt.videoCount} videos"
+                    yt != null && yt.handle.isNotBlank() ->
+                        "${yt.handle} • Tap to sync live channel details"
+                    else -> "Select Google/YouTube account inside app (No API key)"
+                },
+                connected = yt != null && yt.syncMode == "LIVE_API",
+                busy = youTubeBusy,
+                accent = YouTubeRed,
+                icon = Icons.Rounded.PlayArrow,
+                buttonLabel = if (yt != null && yt.syncMode == "LIVE_API") "Switch / Refresh" else "Connect YouTube",
+                testTag = "connect_youtube_app_button",
+                onClick = onConnectYouTube
+            )
+            if (!youTubeError.isNullOrBlank()) {
+                Text(
+                    text = youTubeError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+            ConnectPlatformTile(
+                platform = "TIKTOK",
+                title = "TikTok Account",
+                subtitle = if (tt != null && tt.handle.isNotBlank())
+                    "${tt.handle} • Tap to open TikTok or edit"
+                else "Open TikTok app & link your @handle",
+                connected = tt != null && tt.handle.isNotBlank(),
+                busy = false,
+                accent = TikTokCyan,
+                icon = Icons.Rounded.MusicNote,
+                buttonLabel = if (tt != null && tt.handle.isNotBlank()) "Open / Edit" else "Connect TikTok",
+                testTag = "connect_tiktok_app_button",
+                onClick = onConnectTikTok
+            )
+            ConnectPlatformTile(
+                platform = "INSTAGRAM",
+                title = "Instagram Account",
+                subtitle = if (ig != null && ig.handle.isNotBlank())
+                    "${ig.handle} • Tap to open Instagram or edit"
+                else "Open Instagram app & link your @handle",
+                connected = ig != null && ig.handle.isNotBlank(),
+                busy = false,
+                accent = InstagramCoral,
+                icon = Icons.Rounded.CameraAlt,
+                buttonLabel = if (ig != null && ig.handle.isNotBlank()) "Open / Edit" else "Connect Instagram",
+                testTag = "connect_instagram_app_button",
+                onClick = onConnectInstagram
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectPlatformTile(
+    platform: String,
+    title: String,
+    subtitle: String,
+    connected: Boolean,
+    busy: Boolean,
+    accent: Color,
+    icon: ImageVector,
+    buttonLabel: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = !busy,
+        shape = RoundedCornerShape(14.dp),
+        color = SlateElevated,
+        border = BorderStroke(1.dp, if (connected) EmeraldSuccess.copy(alpha = 0.55f) else accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(androidx.compose.ui.Modifier.padding(0.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (busy) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = accent
+                    )
+                } else {
+                    Icon(icon, contentDescription = platform, tint = accent, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    if (connected) {
+                        StatusPill("LINKED", EmeraldSuccess, EmeraldSuccessContainer)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            androidx.compose.material3.FilledTonalButton(
+                onClick = onClick,
+                enabled = !busy,
+                shape = RoundedCornerShape(10.dp),
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                    containerColor = accent.copy(alpha = 0.18f),
+                    contentColor = accent
+                ),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(testTag)
+            ) {
+                Text(
+                    text = buttonLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+

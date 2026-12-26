@@ -79,6 +79,10 @@ import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.TextSecondary
 import com.example.util.VideoHelper
 
+import com.example.model.AiTaskState
+import com.example.model.YouTubeLiveStats
+import com.example.ui.components.DirectConnectAppsCard
+
 @Composable
 fun HomeScreen(
     profile: CreatorProfile?,
@@ -87,6 +91,13 @@ fun HomeScreen(
     posts: List<ScheduledPost>,
     audits: List<AuditItem>,
     isMonitoring: Boolean,
+    youTubeAuthBusy: Boolean,
+    youTubeAuthError: String?,
+    liveStatsState: AiTaskState<YouTubeLiveStats>,
+    hasCustomGeminiKey: Boolean,
+    onConnectYouTube: () -> Unit,
+    onConnectTikTok: () -> Unit,
+    onConnectInstagram: () -> Unit,
     onScanNow: () -> Unit,
     onSwitchWorkspace: (String) -> Unit,
     onNavigateToChat: (Boolean) -> Unit, // openAuditTab
@@ -124,7 +135,10 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${profile?.niche ?: "Creator Growth"} • Free Gemini AI Active",
+                        text = if (hasCustomGeminiKey)
+                            "${profile?.niche ?: "Creator Growth"} • Free Gemini API Key Active"
+                        else
+                            "${profile?.niche ?: "Creator Growth"} • Built-in Free Gemini AI",
                         style = MaterialTheme.typography.bodySmall,
                         color = CyanSignal
                     )
@@ -178,6 +192,62 @@ fun HomeScreen(
                         tint = if (monitorOn) EmeraldSuccess else AmberGold,
                         container = Color.Black.copy(alpha = 0.28f)
                     )
+                }
+            }
+        }
+
+        // Direct 1-Tap Connect Cards for YouTube, TikTok & Instagram (front & center on open!)
+        item {
+            DirectConnectAppsCard(
+                accounts = accounts,
+                youTubeBusy = youTubeAuthBusy,
+                youTubeError = youTubeAuthError,
+                onConnectYouTube = onConnectYouTube,
+                onConnectTikTok = onConnectTikTok,
+                onConnectInstagram = onConnectInstagram
+            )
+        }
+
+        // Real Recent YouTube Uploads Preview (shown immediately after connecting YouTube)
+        val liveYt = (liveStatsState as? AiTaskState.Success)?.data
+        if (liveYt != null && liveYt.recentVideos.isNotEmpty()) {
+            item {
+                StudioCard(borderColor = EmeraldSuccess.copy(alpha = 0.4f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeader("Recent YouTube Uploads", "${liveYt.title} • ${liveYt.videoCount} total videos")
+                        StatusPill("LIVE", EmeraldSuccess, EmeraldSuccessContainer)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        liveYt.recentVideos.take(5).forEach { v ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SlateElevated,
+                                border = BorderStroke(1.dp, SlateBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = v.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = "${VideoHelper.formatCount(v.viewCount)} views • ${VideoHelper.formatCount(v.likeCount)} likes • ${v.tagCount} tags",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (v.tagCount < 5) AmberGold else TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
